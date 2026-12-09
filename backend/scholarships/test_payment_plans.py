@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, timedelta
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 from urllib.parse import parse_qs, urlparse
@@ -606,6 +606,45 @@ class BursaryPaymentPlanApiTests(APITestCase):
         stripe.SubscriptionSchedule.create.return_value = SimpleNamespace(id="sub_sched_new", subscription=None)
         return stripe
 
+    @patch("scholarships.views.installment_payment_attempts")
+    def test_attempt_history_requires_admin_and_scopes_installment_to_application(self, history):
+        plan = self.make_active_plan()
+        installment = plan.installments.first()
+        url = f"{self.payment_plan_url()}/installments/{installment.pk}/attempts"
+        history.return_value = {"installment_id": installment.pk, "attempts": []}
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Cache-Control"], "no-store")
+        history.assert_called_once()
+        history.reset_mock()
+        self.client.force_authenticate(self.member)
+        self.assertEqual(self.client.get(url).status_code, 403)
+        history.assert_not_called()
+        self.client.force_authenticate(None)
+        self.assertIn(self.client.get(url).status_code, (401, 403))
+        history.assert_not_called()
+        self.client.force_authenticate(self.staff)
+        # Keep the same valid installment ID, but select a different existing application.
+        other = BursaryApplication.objects.get(pk=self.application.pk)
+        other.pk = None
+        other.application_reference = "IPC-OTHER-ATTEMPTS"
+        other.save()
+        other_url = f"/api/admin/bursary-applications/{other.pk}/payment-plan/installments/{installment.pk}/attempts"
+        self.assertEqual(self.client.get(other_url).status_code, 404)
+        history.assert_not_called()
+
+    @patch("scholarships.views.installment_payment_attempts")
+    def test_attempt_history_stripe_error_is_safe_and_does_not_change_payment(self, history):
+        plan = self.make_active_plan()
+        installment = plan.installments.first()
+        old_status = installment.status
+        history.side_effect = stripe.PermissionError("sensitive upstream error")
+        response = self.client.get(f"{self.payment_plan_url()}/installments/{installment.pk}/attempts")
+        self.assertEqual(response.status_code, 502)
+        self.assertNotIn("sensitive", str(response.data))
+        installment.refresh_from_db()
+        self.assertEqual(installment.status, old_status)
+
     @override_settings(STRIPE_SECRET_KEY="sk_test_edit", STRIPE_WEBHOOK_SECRET="whsec_test_edit")
     @patch("scholarships.stripe_payments.stripe_client")
     def test_editing_active_plan_keeps_paid_rows_and_replaces_stripe_schedule(self, stripe_client):
@@ -615,7 +654,10 @@ class BursaryPaymentPlanApiTests(APITestCase):
 
         response = self.client.put(
             self.payment_plan_url(),
-            self.plan_payload(installment_count=6, installment_amount="600.00", first_installment_date="2026-12-01"),
+            self.plan_payload(
+                installment_count=6, installment_amount="600.00",
+                first_installment_date=max(date(2026, 12, 1), timezone.localdate() + timedelta(days=1)).isoformat(),
+            ),
             format="json",
         )
 

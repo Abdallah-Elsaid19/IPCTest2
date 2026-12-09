@@ -63,6 +63,25 @@ and reminder rules in the Stripe Dashboard before going live.
 
 ## Database records
 
+### Payment attempt history
+
+In the admin application's payment-plan table, **View logs** opens the selected
+deposit or installment's Stripe history. It shows charge timestamps, amounts,
+results, failure messages, and the next retry reported by the invoice. Times are
+displayed in the administrator's browser timezone. **Refresh** reads Stripe again.
+
+The staff-only GET endpoint is
+`/api/admin/bursary-applications/<application-id>/payment-plan/installments/<installment-id>/attempts`.
+It validates the installment belongs to that application and reads only its linked
+invoice/payment intents, including historical charges. It never sends emails,
+retries charges, or changes the payment plan. Email delivery is not inferred from
+payment failures. Stripe API access must allow reading invoices, invoice payments,
+charges, and (for pending deposits) Checkout sessions. Missing references and API
+errors are shown explicitly; a partial-history notice appears if result limits
+are reached. No database migration or additional webhook event is required.
+
+### Stored records
+
 - Django `auth_user`: the existing secure login account table.
 - `scholarships_bursarypaymentplan`: the offer, linked portal user, totals,
   Stripe schedule identifiers, acceptance, and email-delivery audit fields.

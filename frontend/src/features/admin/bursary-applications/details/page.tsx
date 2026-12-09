@@ -1,4 +1,4 @@
-import { ArrowLeft, ExternalLink, LoaderCircle, Mail, Pencil, Printer, Save, UserCheck, X } from "lucide-react";
+import { ArrowLeft, ExternalLink, History, LoaderCircle, Mail, Pencil, Printer, Save, UserCheck, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
 
@@ -9,6 +9,7 @@ import {
   bursaryCurrencyOptions,
   type BursaryApplicationDetail,
   type BursaryPaymentPlan,
+  type BursaryPaymentInstallment,
   type BursaryPaymentPlanInput,
   type BursaryStatus,
 } from "@/features/bursary/api";
@@ -16,6 +17,7 @@ import { calculateBursaryFundingEstimate } from "@/features/bursary/pathways";
 import { apiBlob } from "@/lib/api";
 import { notifications } from "@/lib/notifications";
 import { allowedBursaryStatuses } from "../statusTransitions";
+import PaymentAttemptsDialog from "./PaymentAttemptsDialog";
 
 const statusOptions: Array<{ value: BursaryStatus; label: string }> = [
   { value: "submitted", label: "Submitted" },
@@ -287,6 +289,7 @@ const hasManualInstallment = (plan: BursaryPaymentPlan | null) => {
 };
 
 function PaymentPlanBuilder({ application }: { application: BursaryApplicationDetail }) {
+  const [historyInstallment, setHistoryInstallment] = useState<BursaryPaymentInstallment | null>(null);
   const [plan, setPlan] = useState<BursaryPaymentPlan | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -458,9 +461,10 @@ function PaymentPlanBuilder({ application }: { application: BursaryApplicationDe
         <p className="mt-2 text-sm">{money(deposit)} deposit{paidInstallments.length ? ` + ${paidInstallments.length} paid (${money(paidTotal)})` : ""}{form.installment_count > 0 ? ` + ${Math.max(remaining - 1, 0)} × ${money(regular)} + final installment ${money(finalInstallment)}` : ""} = {money(amount)}</p>
         <p className="mt-1 text-xs">{validTotal ? "The schedule balances exactly." : collecting && remaining < 1 ? `${paidInstallments.length} installment(s) are already paid; schedule at least one more.` : "Adjust the plan before saving; the full amount must be scheduled."}</p>
       </div>
-      {plan?.installments.length ? <div className="mt-5 overflow-x-auto"><table className="w-full min-w-[760px] text-left text-sm"><thead className="bg-[#F3EBE1] text-[10px] uppercase tracking-wider text-[#6F655B]"><tr><th className="px-3 py-2">Payment</th><th className="px-3 py-2">Due</th><th className="px-3 py-2">Amount</th><th className="px-3 py-2">Status</th><th className="px-3 py-2 text-right">Invoice</th></tr></thead><tbody className="divide-y divide-[#E8DED2]">{plan.installments.map((item) => {
+      {historyInstallment && <PaymentAttemptsDialog applicationId={application.id} installment={historyInstallment} onClose={() => setHistoryInstallment(null)} />}
+      {plan?.installments.length ? <div className="mt-5 overflow-x-auto"><table className="w-full min-w-[860px] text-left text-sm"><thead className="bg-[#F3EBE1] text-[10px] uppercase tracking-wider text-[#6F655B]"><tr><th className="px-3 py-2">Payment</th><th className="px-3 py-2">Due</th><th className="px-3 py-2">Amount</th><th className="px-3 py-2">Status</th><th className="px-3 py-2 text-right">Invoice</th><th className="px-3 py-2 text-right">Attempts</th></tr></thead><tbody className="divide-y divide-[#E8DED2]">{plan.installments.map((item) => {
         const invoiceUrl = item.status === "paid" ? safeExternalUrl(item.stripe_hosted_invoice_url) : "";
-        return <tr key={item.id}><td className="px-3 py-2 capitalize">{item.kind === "deposit" ? "Deposit" : `Installment ${item.sequence}`}</td><td className="px-3 py-2">{formatDate(item.due_date)}</td><td className="px-3 py-2 font-semibold">{money(item.amount)}</td><td className="px-3 py-2"><StatusBadge status={item.status} /></td><td className="px-3 py-2 text-right">{invoiceUrl ? <a href={invoiceUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 rounded-lg bg-[#171411] px-3 py-2 text-xs font-bold text-white hover:bg-black" aria-label={`View or print invoice for ${item.kind === "deposit" ? "deposit" : `installment ${item.sequence}`}`}>View / print invoice <ExternalLink size={13} /></a> : <span className="text-[#9A8E82]">&mdash;</span>}</td></tr>;
+        return <tr key={item.id}><td className="px-3 py-2 capitalize">{item.kind === "deposit" ? "Deposit" : `Installment ${item.sequence}`}</td><td className="px-3 py-2">{formatDate(item.due_date)}</td><td className="px-3 py-2 font-semibold">{money(item.amount)}</td><td className="px-3 py-2"><StatusBadge status={item.status} /></td><td className="px-3 py-2 text-right">{invoiceUrl ? <a href={invoiceUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 rounded-lg bg-[#171411] px-3 py-2 text-xs font-bold text-white hover:bg-black" aria-label={`View or print invoice for ${item.kind === "deposit" ? "deposit" : `installment ${item.sequence}`}`}>View / print invoice <ExternalLink size={13} /></a> : <span className="text-[#9A8E82]">&mdash;</span>}</td><td className="px-3 py-2 text-right"><button type="button" onClick={() => setHistoryInstallment(item)} aria-label={`View payment attempts for ${item.kind === "deposit" ? "deposit" : `installment ${item.sequence}`}`} className="inline-flex items-center gap-2 whitespace-nowrap rounded-lg border border-[#D4C6B5] bg-white px-3 py-2 text-xs font-bold hover:bg-[#F3EBE1]"><History size={14} /> View logs</button></td></tr>;
       })}</tbody></table></div> : null}
       {editing && <div className="mt-5 flex flex-wrap justify-end gap-3">
         <button type="button" disabled={saving} onClick={() => { setEditing(false); setForm(planForm(plan)); setManualRegular(hasManualInstallment(plan)); setError(""); }} className="inline-flex h-11 items-center gap-2 rounded-xl border border-[#D4C6B5] bg-white px-5 text-xs font-bold disabled:opacity-50">Cancel</button>

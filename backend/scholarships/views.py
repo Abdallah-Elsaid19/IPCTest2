@@ -5,6 +5,7 @@ from decimal import Decimal
 
 from django.contrib.auth import get_user_model
 from django.core import signing
+from django.core.exceptions import ImproperlyConfigured
 from django.http import FileResponse, Http404, HttpResponse
 from django.shortcuts import get_object_or_404
 from django.conf import settings
@@ -60,6 +61,7 @@ from .models import (
     StripeWebhookEvent,
 )
 from .payment_portal import PaymentPortalAccountError, deliver_payment_plan_offer
+from .payment_attempts import installment_payment_attempts
 from .serializers import (
     AdminScholarshipWinnerSerializer,
     BursaryApplicationDetailSerializer,
@@ -932,6 +934,25 @@ class AdminBursaryApplicationViewSet(
             "approved_modules": [labels[module] for module in application.preferred_modules if module in labels],
             "amount_payable": total_payable,
         }
+
+    @action(detail=True, methods=["get"], url_path=r"payment-plan/installments/(?P<installment_id>[0-9]+)/attempts")
+    def payment_attempts(self, request, pk=None, installment_id=None):
+        application = self.get_object()
+        installment = get_object_or_404(
+            BursaryPaymentInstallment.objects.select_related("plan"),
+            pk=installment_id,
+            plan__application=application,
+        )
+        try:
+            data = installment_payment_attempts(installment)
+        except ImproperlyConfigured:
+            return Response({"detail": "Stripe is not configured. Payment history is unavailable."}, status=503)
+        except StripeError:
+            logger.warning("Stripe payment history could not be read for installment %s.", installment.pk)
+            return Response({"detail": "Stripe payment history could not be loaded. Please try again."}, status=502)
+        response = Response(data)
+        response["Cache-Control"] = "no-store"
+        return response
 
     @action(detail=True, methods=["get", "put"], url_path="payment-plan")
     @transaction.atomic

@@ -80,6 +80,24 @@ export interface BursaryPaymentInstallment {
   failure_message: string;
 }
 
+export interface BursaryPaymentAttemptHistory {
+  installment_id: number;
+  invoice_number: string;
+  invoice_status: string;
+  next_payment_attempt: string | null;
+  notice: string;
+  truncated: boolean;
+  attempts: Array<{
+    id: string;
+    created_at: string | null;
+    status: string;
+    amount: string;
+    currency: string;
+    message: string;
+    failure_code: string;
+  }>;
+}
+
 export type BursaryCurrency = "GBP" | "USD" | "EUR" | "AED" | "EGP" | "SAR";
 
 export const bursaryCurrencyOptions: Array<{ value: BursaryCurrency; label: string }> = [
@@ -353,6 +371,12 @@ export const bursaryApi = {
       `/api/admin/bursary-applications/${id}/notes`,
       { reviewer_internal_notes },
       { method: "PATCH", requestSource: "AdminBursaryNotes" },
+    ),
+  getPaymentAttempts: (id: number, installmentId: number, signal?: AbortSignal) =>
+    apiJson<BursaryPaymentAttemptHistory>(
+      `/api/admin/bursary-applications/${id}/payment-plan/installments/${installmentId}/attempts`,
+      undefined,
+      { signal, cache: "no-store", requestSource: "AdminBursaryPaymentAttempts" },
     ),
   getPaymentPlan: (id: number, signal?: AbortSignal) =>
     apiJson<{ payment_plan: BursaryPaymentPlan | null; defaults: { approved_modules: string[]; amount_payable: string } }>(
