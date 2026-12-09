@@ -634,6 +634,19 @@ class BursaryPaymentPlanApiTests(APITestCase):
         history.assert_not_called()
 
     @patch("scholarships.views.installment_payment_attempts")
+    def test_attempt_history_reports_missing_charge_read_permission_without_key_details(self, history):
+        plan = self.make_active_plan()
+        installment = plan.installments.first()
+        history.side_effect = stripe.PermissionError(
+            "Key rk_live_private on acct_private requires charge_read permission."
+        )
+        response = self.client.get(f"{self.payment_plan_url()}/installments/{installment.pk}/attempts")
+        self.assertEqual(response.status_code, 502)
+        self.assertIn("Charges and Refunds: Read", response.data["detail"])
+        self.assertNotIn("rk_live_private", str(response.data))
+        self.assertNotIn("acct_private", str(response.data))
+
+    @patch("scholarships.views.installment_payment_attempts")
     def test_attempt_history_stripe_error_is_safe_and_does_not_change_payment(self, history):
         plan = self.make_active_plan()
         installment = plan.installments.first()

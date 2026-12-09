@@ -17,7 +17,7 @@ from django.views.decorators.csrf import csrf_exempt
 from rest_framework import filters, mixins, permissions, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import NotAuthenticated, PermissionDenied, ValidationError
-from stripe import StripeError
+from stripe import PermissionError as StripePermissionError, StripeError
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
@@ -947,6 +947,17 @@ class AdminBursaryApplicationViewSet(
             data = installment_payment_attempts(installment)
         except ImproperlyConfigured:
             return Response({"detail": "Stripe is not configured. Payment history is unavailable."}, status=503)
+        except StripePermissionError as exc:
+            # Do not return Stripe's raw error: it contains account/key identifiers.
+            detail = (
+                "The Stripe API key needs Charges and Refunds: Read permission to load payment attempts. "
+                "Ask the Stripe account administrator to enable this permission on the restricted key used by IPC."
+                if "charge_read" in str(exc)
+                else "The Stripe API key does not have permission to read payment history. "
+                "Ask the Stripe account administrator to review the restricted key's read permissions."
+            )
+            logger.warning("Stripe denied payment-history read access for installment %s.", installment.pk)
+            return Response({"detail": detail}, status=502)
         except StripeError:
             logger.warning("Stripe payment history could not be read for installment %s.", installment.pk)
             return Response({"detail": "Stripe payment history could not be loaded. Please try again."}, status=502)

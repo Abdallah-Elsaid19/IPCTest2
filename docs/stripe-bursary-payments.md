@@ -80,6 +80,11 @@ charges, and (for pending deposits) Checkout sessions. Missing references and AP
 errors are shown explicitly; a partial-history notice appears if result limits
 are reached. No database migration or additional webhook event is required.
 
+For a restricted Stripe key, enable **Charges and Refunds → Read** (`charge_read`)
+on the key used by IPC. Without it Stripe rejects charge-history reads with 403;
+the IPC dialog reports the missing permission. Write access is not needed for
+this history feature. Do not copy secret keys into screenshots or support messages.
+
 ### Stored records
 
 - Django `auth_user`: the existing secure login account table.
